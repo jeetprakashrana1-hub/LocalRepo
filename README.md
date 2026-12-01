@@ -3,26 +3,27 @@
 
 A synthetic demonstration of an agent-assisted workflow for investigating vendor bank-detail change requests before a consequential payment operation.
 
-## Demo
-Open `payguard-x/index.html` locally in a browser, or deploy the `payguard-x/` directory with the GitHub Actions workflow in `.github/workflows/pages.yml`.
+## Repository contents
+- Frontend dashboard and scenario lab in payguard-x/
+- FastAPI backend and SQLite persistence in payguard-x/backend/
+- Independent synthetic VMS and POS read interfaces
+- Bounded POS timeout recovery (one retry)
+- Evidence and source-reconciliation safe-hold rules
+- Human approval/denial endpoint and mock-only action state
+- Idempotency keys and hash-linked audit events
+- Seven backend workflow tests and GitHub Actions CI
 
-## Included
-- Overview dashboard and investigation list
-- Synthetic VMS and POS source records
-- Explainable deterministic risk scoring
-- Human approval/denial gate
-- Mock action service
-- Scenario A: successful approved flow
-- Scenario B: POS timeout, one bounded retry, recovery
-- Scenario C: human denial and unchanged payment state
-- Browser-local audit log and JSON export
-- Lightweight in-browser acceptance checks
+## Run the backend locally
+From payguard-x/backend:
+1. Install requirements.txt with pip.
+2. Run uvicorn app.main:app --reload.
+3. Open /docs on localhost:8000.
 
 ## Important limitations
-This is a frontend-only demo. Agent stages are simulated; VMS/POS are local mock data; action execution only changes browser-local demo state; audit events use browser storage. It is not connected to TrueForge, real vendor systems, identity providers, banks, or payment rails. It is not production-ready and must not be used for real financial decisions.
+The backend is a deterministic synthetic workflow service, not a connected TrueForge multi-agent deployment. The browser dashboard has not yet been wired to the backend. VMS/POS are mock services; no real vendor, identity, bank or payment systems are connected. The audit hash chain is tamper-evident, not immutable against privileged database access. This is not production-ready and must not be used for real financial decisions.
 
-## Demonstration
-1. Reset demo data.
-2. Run scenarios A, B and C in Scenario Lab.
-3. Inspect Investigations and Audit Trail.
-4. Run the prototype checks.
+## Competition work still required
+- Configure and demonstrate the actual TrueForge agent and mandatory approval gate.
+- Connect the frontend to the API.
+- Verify deployment and provide a working demo URL.
+- Complete the official-template pitch deck, one-page Agent Card, final report and <=3-minute demonstration video.
