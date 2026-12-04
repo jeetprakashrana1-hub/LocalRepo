@@ -8,6 +8,7 @@ This folder contains a real TrueForge agent manifest and SDK provisioning script
 - **Memory:** enabled in TrueForge runtime.
 - **Context engineering:** compaction and large-tool-response offloading enabled.
 - **MCP tools:** PayGuard X's local MCP server exposes case creation, case reading, investigation, audit reading, and the approval-gated mock action.
+- **Custom Skill source:** `skills/payguard-investigation/SKILL.md` is included in the repository but is not attached to the runtime. Current TrueForge docs require sandbox to be enabled to attach Skills; do not claim the skill is active while sandbox is disabled.
 - **Sandbox:** disabled in this starter manifest because a configured sandbox provider (currently Daytona) is not assumed. Do not claim sandbox execution is enabled.
 
 ## Local setup
@@ -22,7 +23,7 @@ This folder contains a real TrueForge agent manifest and SDK provisioning script
 If TrueForge asks for connector transport/auth settings, select Streamable HTTP and local/no-auth only for localhost demo use. Never expose the local unauthenticated server to the public internet.
 
 ## Honest limits
-The SDK script provisions the agent only after the user has configured a model and registered the MCP connector. This repository cannot configure a local TrueForge instance or add provider credentials remotely. The sandbox capability is not enabled in this manifest; the five configured capabilities above are the intended minimum set. Verify the actual run trace and approval pause before claiming them as demonstrated.
+The SDK script provisions the agent only after the user has configured a model and registered the MCP connector. This repository cannot configure a local TrueForge instance or add provider credentials remotely. The sandbox capability is not enabled in this manifest. Tool Approval, Sub-Agents, Memory, Context Engineering, and MCP tools are configured in the agent spec; actual runtime behavior still needs a live run and trace. The SKILL.md is not attached. Verify the actual run trace and approval pause before claiming them as demonstrated.
 
 
 ## Approval security boundary
