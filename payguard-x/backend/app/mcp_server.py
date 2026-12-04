@@ -46,7 +46,7 @@ def get_audit_events(case_id: str = "") -> list:
     return [event for event in events if not case_id or event.get("case_id") == case_id]
 
 @mcp.tool()
-def apply_mock_vendor_change(case_id: str, reason: str) -> dict:
+def apply_mock_vendor_change(case_id: str, reason: str, approval_id: str) -> dict:
     """Apply ONLY the synthetic mock change after TrueForge has obtained explicit human tool approval.
     TrueForge must pause for a human Allow/Deny decision before this tool is allowed to execute.
     The audit actor is a fixed label; do not accept a model-invented reviewer identity.
