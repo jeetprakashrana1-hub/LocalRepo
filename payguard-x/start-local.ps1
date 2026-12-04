@@ -5,6 +5,10 @@ $TrueForge = Join-Path $ProjectRoot "trueforge"
 
 Write-Host "PayGuard X local launcher" -ForegroundColor Cyan
 Write-Host "Synthetic demo only. No real payment or bank systems are connected."
+if (-not $env:PAYGUARD_REVIEWER_SECRET -or $env:PAYGUARD_REVIEWER_SECRET.Length -lt 24) {
+  $env:PAYGUARD_REVIEWER_SECRET = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+}
+Write-Host "Local reviewer secret (paste into dashboard approval field): $env:PAYGUARD_REVIEWER_SECRET" -ForegroundColor Yellow
 
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw "Python 3 is required." }
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js 22.14+ is required for TrueForge." }
