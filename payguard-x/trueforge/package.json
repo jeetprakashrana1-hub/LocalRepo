@@ -1,0 +1,7 @@
+{
+  "name": "payguard-x-trueforge-config",
+  "private": true,
+  "type": "module",
+  "scripts": { "create-agent": "node create-agent.mjs" },
+  "dependencies": { "@truefoundry/trueforge-sdk": "latest" }
+}
