@@ -86,18 +86,39 @@ def investigate(cid:str,simulate_pos_timeout:bool=False):
  return {"case":get_case(cid),"recovered":True,"retries":1 if simulate_pos_timeout else 0}
 @app.post("/cases/{cid}/decision")
 def decision(cid:str,x:Review):
- c=get_case(cid)
- if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":raise HTTPException(409,"Not eligible for human approval")
- if x.reviewer.lower().startswith("system"):raise HTTPException(422,"Human reviewer required")
- if vms.read(c["vendor_id"])!=pos.read(c["vendor_id"],cid):
-  with db() as d:d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,"POLICY_ENGINE","PRE_ACTION_CHECK_FAILED","Source records changed"); raise HTTPException(409,"Source changed; safe hold")
- if x.reason.strip().lower().startswith("deny:"):
-  with db() as d:d.execute("UPDATE cases SET decision='DENIED',status='BLOCKED',action_state='UNCHANGED',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,x.reviewer,"HUMAN_DENIED",x.reason); audit(cid,"MOCK_ACTION","NOT_EXECUTED","Denied; state unchanged")
+ if x.reviewer.lower().startswith("system"):
+  raise HTTPException(422,"Human reviewer required")
+ mismatch = False
+ denied = x.reason.strip().lower().startswith("deny:")
+ with db() as d:
+  d.execute("BEGIN IMMEDIATE")
+  row=d.execute("SELECT * FROM cases WHERE id=?",(cid,)).fetchone()
+  if not row:
+   raise HTTPException(404,"Case not found")
+  c=dict(row)
+  if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":
+   raise HTTPException(409,"Not eligible for human approval")
+  # Re-check all three values while holding the SQLite write lock.
+  current_vms=vms.read(c["vendor_id"])
+  current_pos=pos.read(c["vendor_id"],cid)
+  if not (current_vms==current_pos==c["requested_account"]):
+   d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
+   mismatch=True
+  elif denied:
+   changed=d.execute("UPDATE cases SET decision='DENIED',status='BLOCKED',action_state='UNCHANGED',updated_at=? WHERE id=? AND decision='PENDING' AND status='AWAITING_APPROVAL'",(now(),cid)).rowcount
+   if changed!=1: raise HTTPException(409,"Decision already recorded")
+  else:
+   changed=d.execute("UPDATE cases SET decision='APPROVED',status='COMPLETED',action_state='MOCK_CHANGE_APPLIED',updated_at=? WHERE id=? AND decision='PENDING' AND status='AWAITING_APPROVAL'",(now(),cid)).rowcount
+   if changed!=1: raise HTTPException(409,"Decision already recorded")
+ if mismatch:
+  audit(cid,"POLICY_ENGINE","PRE_ACTION_CHECK_FAILED","VMS, POS and requested account must all match")
+  raise HTTPException(409,"Source changed or requested account mismatch; safe hold")
+ if denied:
+  audit(cid,x.reviewer,"HUMAN_DENIED",x.reason)
+  audit(cid,"MOCK_ACTION","NOT_EXECUTED","Denied; state unchanged")
  else:
-  with db() as d:d.execute("UPDATE cases SET decision='APPROVED',status='COMPLETED',action_state='MOCK_CHANGE_APPLIED',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,x.reviewer,"HUMAN_APPROVED",x.reason); audit(cid,"MOCK_ACTION","EXECUTED","Synthetic mock action only")
+  audit(cid,x.reviewer,"HUMAN_APPROVED",x.reason)
+  audit(cid,"MOCK_ACTION","EXECUTED","Synthetic mock action only")
  return get_case(cid)
 @app.get("/cases")
 def list_cases():
@@ -111,3 +132,108 @@ def tool_history(cid:str):
 @app.get("/audit")
 def audit_history():
  with db() as c:return [dict(r) for r in c.execute("SELECT * FROM audit ORDER BY seq")]
+
+
+# --- Full-stack agent orchestration and dashboard integration ---
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
+from .agent_orchestrator import RootCoordinator
+from . import trueforge_bridge
+
+def _agent_pos_read(vendor_id: str, case_id: str, simulate_timeout: bool):
+    if simulate_timeout:
+        pos.fail.add(case_id)
+    for attempt in (1, 2):
+        try:
+            value = pos.read(vendor_id, case_id)
+            with db() as c:
+                c.execute("INSERT INTO tool_calls(case_id,system,attempt,outcome,created_at) VALUES(?,?,?,?,?)",
+                          (case_id, "POS", attempt, "SUCCESS", now()))
+            return value
+        except TimeoutError as exc:
+            with db() as c:
+                c.execute("INSERT INTO tool_calls(case_id,system,attempt,outcome,created_at) VALUES(?,?,?,?,?)",
+                          (case_id, "POS", attempt, "TIMEOUT", now()))
+            audit(case_id, "POS_MCP", "POS_TIMEOUT", str(exc))
+            if attempt == 2:
+                with db() as c:
+                    c.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",
+                              (now(), case_id))
+                raise
+
+@app.get("/agent/status")
+def agent_status():
+    return {
+        "local_orchestrator": {"available": True, "mode": "deterministic-specialist-agents"},
+        "trueforge": trueforge_bridge.status(),
+        "dashboard": {"available": True, "path": "/ui/"},
+    }
+
+@app.post("/agent/run/{cid}")
+def run_agent_workflow(cid: str, simulate_pos_timeout: bool = False):
+    case = get_case(cid)
+    if case["status"] != "RECEIVED":
+        raise HTTPException(409, "Case is not eligible for a new agent investigation")
+    try:
+        coordinator = RootCoordinator(
+            audit=audit,
+            vms_read=lambda vendor_id: vms.read(vendor_id),
+            pos_read=lambda vendor_id, case_id, simulate: _agent_pos_read(
+                vendor_id, case_id, simulate_pos_timeout
+            ),
+        )
+        result = coordinator.run(case, simulate_pos_timeout=simulate_pos_timeout)
+    except TimeoutError:
+        return {"case": get_case(cid), "status": "SAFE_HOLD",
+                "recovered": False, "reason": "POS failed after one bounded retry"}
+    values = result["results"]
+    risk = values["risk"]
+    mismatch = values["reconciliation"]["mismatch"]
+    evidence_complete = values["evidence"]["complete"]
+    status = "AWAITING_APPROVAL" if evidence_complete and not mismatch else "SAFE_HOLD"
+    with db() as c:
+        c.execute(
+            "UPDATE cases SET vms_account=?,pos_account=?,risk_score=?,risk_level=?,status=?,updated_at=? WHERE id=?",
+            (values["vms_account"], values["pos_account"], risk["score"],
+             risk["level"], status, now(), cid)
+        )
+        c.execute("INSERT INTO tool_calls(case_id,system,attempt,outcome,created_at) VALUES(?,?,?,?,?)",
+                  (cid, "VMS", 1, "SUCCESS", now()))
+    audit(cid, "POLICY_ENGINE", "ACTION_BLOCKED" if status == "SAFE_HOLD" else "APPROVAL_REQUIRED",
+          "Evidence incomplete or source mismatch" if status == "SAFE_HOLD"
+          else "Findings ready; waiting for explicit human decision")
+    return {"case": get_case(cid), "orchestration": result,
+            "human_approval_required": status == "AWAITING_APPROVAL",
+            "action_executed": False}
+
+@app.post("/agent/trueforge/{cid}")
+def run_trueforge_advisory(cid: str):
+    case = get_case(cid)
+    prompt = (
+        "You are the PayGuard X investigation assistant. Analyze this synthetic case. "
+        "Use only configured read-only tools. Do not update vendor/payment records, "
+        "do not approve actions, and do not claim a human approved anything. "
+        "Return evidence gaps, discrepancies, risk considerations and a concise report. "
+        "A separate human approval gate controls any mock consequential action.\n"
+        + json.dumps({k: case.get(k) for k in (
+            "id", "vendor_id", "request_id", "requested_account", "identity_ok",
+            "document_ok", "vms_account", "pos_account", "risk_score", "risk_level", "status"
+        )}, sort_keys=True)
+    )
+    try:
+        result = trueforge_bridge.run_advisory_turn(prompt)
+        audit(cid, "TRUEFORGE_RUNTIME", "TRUEFORGE_TURN_FINISHED",
+              f"TrueForge advisory turn status: {result.get('status')}")
+        return result
+    except Exception as exc:
+        audit(cid, "TRUEFORGE_RUNTIME", "TRUEFORGE_UNAVAILABLE", str(exc)[:300])
+        raise HTTPException(503, f"TrueForge is not ready: {str(exc)}")
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if FRONTEND_DIR.exists():
+    app.mount("/ui", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="payguard-ui")
+
+@app.get("/", include_in_schema=False)
+def dashboard_home():
+    return RedirectResponse(url="/ui/")
