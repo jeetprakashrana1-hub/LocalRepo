@@ -46,15 +46,16 @@ def get_audit_events(case_id: str = "") -> list:
     return [event for event in events if not case_id or event.get("case_id") == case_id]
 
 @mcp.tool()
-def apply_mock_vendor_change(case_id: str, reviewer: str, reason: str) -> dict:
+def apply_mock_vendor_change(case_id: str, reason: str) -> dict:
     """Apply ONLY the synthetic mock change after TrueForge has obtained explicit human tool approval.
     TrueForge must pause for a human Allow/Deny decision before this tool is allowed to execute.
+    The audit actor is a fixed label; do not accept a model-invented reviewer identity.
     Never use for real vendor, bank, or payment systems.
     """
-    if not reviewer.strip() or not reason.strip():
-        raise ValueError("A reviewer label and approval reason are required")
+    if not reason.strip():
+        raise ValueError("An approval reason is required")
     return request("POST", f"/cases/{case_id}/decision",
-                   json={"reviewer": reviewer, "reason": reason})
+                   json={"reviewer": "TrueForge human approval", "reason": reason})
 
 if __name__ == "__main__":
     mcp.settings.host = os.getenv("MCP_HOST", "127.0.0.1")
