@@ -8,6 +8,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP
 
 API_BASE = os.getenv("PAYGUARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
+REVIEWER_SECRET = os.getenv("PAYGUARD_REVIEWER_SECRET", "")
 mcp = FastMCP("payguard-x")
 
 def request(method: str, path: str, **kwargs):
@@ -54,7 +55,10 @@ def apply_mock_vendor_change(case_id: str, reason: str, approval_id: str) -> dic
     """
     if not reason.strip() or not approval_id.strip():
         raise ValueError("A reason and one-time human approval reference are required")
+    if len(REVIEWER_SECRET) < 24:
+        raise RuntimeError("PAYGUARD_REVIEWER_SECRET is not configured; refusing mock action")
     return request("POST", f"/cases/{case_id}/decision",
+                   headers={"X-Reviewer-Secret": REVIEWER_SECRET},
                    json={"reviewer": "TrueForge human approval", "reason": reason, "approval_id": approval_id})
 
 if __name__ == "__main__":
