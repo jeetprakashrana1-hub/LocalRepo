@@ -5,11 +5,11 @@ This folder contains a real TrueForge agent manifest and SDK provisioning script
 ## Capabilities configured in the agent
 - **Tool Approval (mandatory):** the exact MCP tool `apply_mock_vendor_change` is approval-gated. Do not replace this with a generic write-label rule.
 - **Sub-Agents:** dynamic sub-agents enabled; instructions define independent evidence and reconciliation/risk work.
-- **Memory:** enabled in TrueForge runtime.
+- **Memory:** TrueForge configures memory providers under Settings → Memory. This repository cannot enable a provider or authorize its credentials remotely; connect a provider in your local instance and verify that the agent can recall only synthetic workflow lessons. Do not claim memory is active until that is shown.
 - **Context engineering:** compaction and large-tool-response offloading enabled.
 - **MCP tools:** PayGuard X's local MCP server exposes case creation, case reading, investigation, audit reading, and the approval-gated mock action.
-- **Custom Skill source:** `skills/payguard-investigation/SKILL.md` is included in the repository but is not attached to the runtime. Current TrueForge docs require sandbox to be enabled to attach Skills; do not claim the skill is active while sandbox is disabled.
-- **Sandbox:** disabled in this starter manifest because a configured sandbox provider (currently Daytona) is not assumed. Do not claim sandbox execution is enabled.
+- **Custom Skill:** `skills/payguard-investigation/SKILL.md` is attached by name in the agent manifest.
+- **Sandbox:** enabled in the agent manifest because Skills require it. You must configure a sandbox provider in TrueForge Settings → Sandbox providers before runtime execution can use the skill. No provider credentials are included in this repository.
 
 ## Local setup
 1. Install Node.js 22.14 or newer and Python dependencies from `../backend/requirements.txt`.
@@ -23,7 +23,7 @@ This folder contains a real TrueForge agent manifest and SDK provisioning script
 If TrueForge asks for connector transport/auth settings, select Streamable HTTP and local/no-auth only for localhost demo use. Never expose the local unauthenticated server to the public internet.
 
 ## Honest limits
-The SDK script provisions the agent only after the user has configured a model and registered the MCP connector. This repository cannot configure a local TrueForge instance or add provider credentials remotely. The sandbox capability is not enabled in this manifest. Tool Approval, Sub-Agents, Memory, Context Engineering, and MCP tools are configured in the agent spec; actual runtime behavior still needs a live run and trace. The SKILL.md is not attached. Verify the actual run trace and approval pause before claiming them as demonstrated.
+The SDK script provisions the agent only after the user has configured a model and registered the MCP connector. This repository cannot configure a local TrueForge instance or add provider credentials remotely. The sandbox is enabled in the manifest but requires a configured provider in Settings → Sandbox providers. The skill is attached by name and will only load when the sandbox is available. Memory is a separate Settings → Memory resource, not a boolean in this agent manifest. Configure a provider and capture runtime traces before claiming sandbox, skill execution, or memory behavior as demonstrated. Verify the actual run trace and approval pause before claiming them as demonstrated.
 
 
 ## Approval security boundary
@@ -31,3 +31,7 @@ The backend requires a one-time approval reference bound to a case and reviewer 
 
 
 For the reference step, POST to `/cases/{case_id}/approval` with JSON `{"reviewer":"TrueForge human approval","reason":"Reviewed VMS/POS evidence and authorize this mock-only test"}`. Copy the returned `approval_id` to the agent. Do not issue the reference before the human has reviewed the case. For Deny, use the explicit denial flow; do not create an approval reference.
+
+
+## Current official TrueForge configuration
+The agent spec uses the documented API shape: `model.name`, `mcp_servers`, top-level `skills`, and `config.sandbox`, `config.dynamic_sub_agents`, and `config.context_management`. Tool Approval is set on the exact MCP tool name. Skills require sandbox enabled; sandbox provider setup is a prerequisite. Memory provider configuration is done separately in Settings → Memory and must be tested in the runtime.
