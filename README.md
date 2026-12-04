@@ -1,29 +1,30 @@
 # PayGuard X
 **Trust before transaction.**
 
-A synthetic demonstration of an agent-assisted workflow for investigating vendor bank-detail change requests before a consequential payment operation.
+PayGuard X is a synthetic agent-assisted workflow for investigating vendor bank-detail change requests before a consequential payment operation.
 
-## Repository contents
-- Frontend dashboard and scenario lab in payguard-x/
-- FastAPI backend and SQLite persistence in payguard-x/backend/
-- Independent synthetic VMS and POS read interfaces
-- Bounded POS timeout recovery (one retry)
-- Evidence and source-reconciliation safe-hold rules
-- Human approval/denial endpoint and mock-only action state
-- Idempotency keys and hash-linked audit events
-- Seven backend workflow tests and GitHub Actions CI
+## Current repository
+- Frontend dashboard in `payguard-x/index.html` with a live FastAPI bridge in `payguard-x/backend-bridge.js`
+- FastAPI + SQLite backend with idempotent case creation, independent synthetic VMS/POS lookups, bounded POS retry, safe-hold rules, human approval/denial, mock-only action, and hash-linked audit events
+- Case report endpoint and audit-chain verification endpoint
+- TrueForge MCP server, agent manifest, SDK provisioning script, and investigation skill under `payguard-x/trueforge/`
+- Windows local launcher: `payguard-x/start-local.ps1`
+- Seven existing backend workflow tests and GitHub Actions CI
 
-## Run the backend locally
-From payguard-x/backend:
-1. Install requirements.txt with pip.
-2. Run uvicorn app.main:app --reload.
-3. Open /docs on localhost:8000.
+## Run locally (Windows)
+1. Download/clone this repository.
+2. Open PowerShell in `payguard-x`.
+3. Run `Set-ExecutionPolicy -Scope Process Bypass` if Windows blocks the local script, then `.\start-local.ps1`.
+4. The dashboard opens at `http://127.0.0.1:8080`; the API docs at `http://127.0.0.1:8000/docs`; TrueForge at `http://localhost:8790`.
+5. Configure a model provider in TrueForge. Follow `payguard-x/trueforge/README.md` to register the MCP connector named `payguard-x` and create the agent.
 
-## Important limitations
-The backend is a deterministic synthetic workflow service, not a connected TrueForge multi-agent deployment. The browser dashboard has not yet been wired to the backend. VMS/POS are mock services; no real vendor, identity, bank or payment systems are connected. The audit hash chain is tamper-evident, not immutable against privileged database access. This is not production-ready and must not be used for real financial decisions.
+The dashboard's **Connected investigation workflow** panel calls the backend and persists cases in SQLite. The existing scenario laboratory is a separate browser-only demonstration; do not confuse its local traces with backend or TrueForge execution.
 
-## Competition work still required
-- Configure and demonstrate the actual TrueForge agent and mandatory approval gate.
-- Connect the frontend to the API.
-- Verify deployment and provide a working demo URL.
-- Complete the official-template pitch deck, one-page Agent Card, final report and <=3-minute demonstration video.
+## TrueForge status
+The repository now contains the integration code and a TrueForge agent specification. A local TrueForge server, model-provider credentials, MCP connector registration, and the first real approval/denial run must still be configured and verified on the user's machine. The agent manifest enables five capabilities: Tool Approval, dynamic sub-agents, Memory, Context Engineering, and MCP tools. Tool Approval is explicitly required for the `apply_mock_vendor_change` tool. Sandbox execution is not enabled in the starter manifest because no Daytona provider is assumed.
+
+## Safety and limits
+All data is synthetic. No real bank, vendor, identity, or payment APIs are connected. Mock actions only. The hash-linked audit chain is tamper-evident, not immutable against privileged database access. The API is unauthenticated and CORS is permissive for localhost development only; do not expose it to the public internet. Never commit API keys or real financial data.
+
+## Submission work remaining
+The actual TrueForge run and approval pause must be demonstrated; the final official-template PDF deck, one-page Agent Card, final report, and <=3-minute demo video must be generated and checked against the organizer's upload fields. Prototype tier requires the GitHub repository, pitch deck, Agent Card, and demo video.
