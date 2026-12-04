@@ -17,9 +17,13 @@ This folder contains a real TrueForge agent manifest and SDK provisioning script
 4. Start TrueForge locally with `npx @truefoundry/trueforge`, then open `http://localhost:8790`. Configure a model provider under Settings → Models.
 5. Under Settings → Connectors, add a custom MCP server named exactly `payguard-x`, using the local Streamable HTTP endpoint `http://127.0.0.1:8001/mcp`.
 6. From this folder run `npm install`, set `TRUEFORGE_MODEL_NAME` to the exact provider/model identifier shown in TrueForge Settings → Models, then run `npm run create-agent`.
-7. Open the saved PayGuard X agent. Confirm its MCP tool list shows `apply_mock_vendor_change` with approval required. Test a denial and an approval in the TrueForge UI. The backend records the mock action only if the tool actually runs after Allow.
+7. Open the saved PayGuard X agent. Confirm its MCP tool list shows `apply_mock_vendor_change` with approval required. The tool requires a case-bound, single-use `approval_id` created by the explicit human approval endpoint; it fails closed without one. For a TrueForge demonstration, have the reviewer issue the approval reference through the dashboard/API, then invoke the action tool with that reference and capture the native TrueForge Allow/Deny pause. A native TrueForge Allow is an additional gate, not a substitute for the case-bound backend approval reference.
 
 If TrueForge asks for connector transport/auth settings, select Streamable HTTP and local/no-auth only for localhost demo use. Never expose the local unauthenticated server to the public internet.
 
 ## Honest limits
 The SDK script provisions the agent only after the user has configured a model and registered the MCP connector. This repository cannot configure a local TrueForge instance or add provider credentials remotely. The sandbox capability is not enabled in this manifest; the five configured capabilities above are the intended minimum set. Verify the actual run trace and approval pause before claiming them as demonstrated.
+
+
+## Approval security boundary
+The backend requires a one-time approval reference bound to a case and reviewer before an approval can apply the mock action. The reference is consumed on use and cannot be replayed for another case or reviewer. The local demo API still has no authenticated identity provider: reviewer names are caller-supplied labels, not cryptographically verified identities. This is a prototype control, not production-grade authorization. Native TrueForge Tool Approval must remain enabled for the MCP action.
