@@ -1,0 +1,25 @@
+# PayGuard X + TrueForge
+
+This folder contains a real TrueForge agent manifest and SDK provisioning script. It does not claim that a TrueForge server, model provider, MCP connector, or sandbox is already configured on your computer.
+
+## Capabilities configured in the agent
+- **Tool Approval (mandatory):** the exact MCP tool `apply_mock_vendor_change` is approval-gated. Do not replace this with a generic write-label rule.
+- **Sub-Agents:** dynamic sub-agents enabled; instructions define independent evidence and reconciliation/risk work.
+- **Memory:** enabled in TrueForge runtime.
+- **Context engineering:** compaction and large-tool-response offloading enabled.
+- **MCP tools:** PayGuard X's local MCP server exposes case creation, case reading, investigation, audit reading, and the approval-gated mock action.
+- **Sandbox:** disabled in this starter manifest because a configured sandbox provider (currently Daytona) is not assumed. Do not claim sandbox execution is enabled.
+
+## Local setup
+1. Install Node.js 22.14 or newer and Python dependencies from `../backend/requirements.txt`.
+2. Start the FastAPI service from `../backend`: `uvicorn app.main:app --reload --port 8000`.
+3. In a second terminal, start the MCP server from `../backend`: `python -m app.mcp_server`. It serves Streamable HTTP on `http://127.0.0.1:8001/mcp`.
+4. Start TrueForge locally with `npx @truefoundry/trueforge`, then open `http://localhost:8790`. Configure a model provider under Settings → Models.
+5. Under Settings → Connectors, add a custom MCP server named exactly `payguard-x`, using the local Streamable HTTP endpoint `http://127.0.0.1:8001/mcp`.
+6. From this folder run `npm install`, set `TRUEFORGE_MODEL_NAME` to the exact provider/model identifier shown in TrueForge Settings → Models, then run `npm run create-agent`.
+7. Open the saved PayGuard X agent. Confirm its MCP tool list shows `apply_mock_vendor_change` with approval required. Test a denial and an approval in the TrueForge UI. The backend records the mock action only if the tool actually runs after Allow.
+
+If TrueForge asks for connector transport/auth settings, select Streamable HTTP and local/no-auth only for localhost demo use. Never expose the local unauthenticated server to the public internet.
+
+## Honest limits
+The SDK script provisions the agent only after the user has configured a model and registered the MCP connector. This repository cannot configure a local TrueForge instance or add provider credentials remotely. The sandbox capability is not enabled in this manifest; the five configured capabilities above are the intended minimum set. Verify the actual run trace and approval pause before claiming them as demonstrated.
