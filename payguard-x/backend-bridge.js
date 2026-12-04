@@ -72,7 +72,7 @@
     try {
       const reviewer=$("pgxReviewer").value.trim(), reason=$("pgxReason").value.trim();
       if(!reviewer||reason.length<5)throw new Error("Enter a reviewer and a reason of at least five characters.");
-      const decision=await api("/cases/"+encodeURIComponent(currentCase)+"/decision",{method:"POST",body:JSON.stringify({reviewer,reason:yes?reason:"DENY: "+reason})});
+      const approval=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",body:JSON.stringify({reviewer,reason})}) : await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",body:JSON.stringify({reviewer,reason:"DENY: "+reason})});\n      const decision=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/decision",{method:"POST",body:JSON.stringify({reviewer,reason,approval_id:approval.approval_id})}) : approval;
       const [report,audit]=await Promise.all([api("/cases/"+encodeURIComponent(currentCase)+"/report"),api("/audit/verify")]);
       $("pgxDecisionArea").style.display="none";status(yes?"HUMAN APPROVED · MOCK ACTION":"HUMAN DENIED · NO ACTION",true);show({decision,final_report:report,audit_integrity:audit});
     } catch(e){status("DECISION NOT APPLIED");show("No action confirmed. "+e.message);}
