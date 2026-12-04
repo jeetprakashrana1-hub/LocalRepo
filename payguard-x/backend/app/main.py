@@ -32,7 +32,7 @@ class Intake(BaseModel):
  vendor_id:str=Field(min_length=3); request_id:str=Field(min_length=3); requester:str=Field(min_length=2)
  requested_account:str=Field(min_length=4); identity_verified:bool=False; document_verified:bool=False
 class Review(BaseModel):
- reviewer:str=Field(min_length=2); reason:str=Field(min_length=5)
+ reviewer:str=Field(min_length=2); reason:str=Field(min_length=5); approval_id:Optional[str]=None
 class VMS:
  records={"VND-1001":"ACCT-4812","VND-1002":"ACCT-9920","VND-1003":"ACCT-1138"}
  def read(self,v):
