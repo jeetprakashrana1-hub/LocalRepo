@@ -25,8 +25,8 @@ Browser dashboard → FastAPI case API → SQLite case/audit store. Independent 
 - Sub-Agents: two specialist roles specified; runtime proof required.
 - Memory: enabled in manifest; runtime behavior proof required.
 - Context Engineering: compaction and large-tool-response handling configured; runtime proof required.
-- MCP Tools & Skills: local MCP server and custom investigation SKILL.md.
-- Sandboxed Code Execution: not enabled; do not claim.
+- MCP Tools: local MCP server; custom SKILL.md source is present but not attached because TrueForge requires sandbox for Skills.
+- Sandboxed Code Execution: not enabled; do not claim. The custom SKILL.md is not attached until a sandbox provider is configured.
 
 ## 8. Safety and failure drill
 Missing evidence or source mismatch → SAFE_HOLD. POS timeout → one bounded retry. Source drift before action → block. Human Deny → action state unchanged. Hash-linked audit → verification endpoint. No real payment execution.
