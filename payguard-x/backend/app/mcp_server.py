@@ -52,10 +52,10 @@ def apply_mock_vendor_change(case_id: str, reason: str, approval_id: str) -> dic
     The audit actor is a fixed label; do not accept a model-invented reviewer identity.
     Never use for real vendor, bank, or payment systems.
     """
-    if not reason.strip():
-        raise ValueError("An approval reason is required")
+    if not reason.strip() or not approval_id.strip():
+        raise ValueError("A reason and one-time human approval reference are required")
     return request("POST", f"/cases/{case_id}/decision",
-                   json={"reviewer": "TrueForge human approval", "reason": reason})
+                   json={"reviewer": "TrueForge human approval", "reason": reason, "approval_id": approval_id})
 
 if __name__ == "__main__":
     mcp.settings.host = os.getenv("MCP_HOST", "127.0.0.1")
