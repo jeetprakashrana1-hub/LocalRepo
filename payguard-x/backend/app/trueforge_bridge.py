@@ -9,7 +9,7 @@ def status() -> dict[str, Any]:
         "base_url_set": bool(os.getenv("TRUEFORGE_BASE_URL")),
         "agent_name_set": bool(os.getenv("TRUEFORGE_AGENT_NAME")),
         "sdk_available": _sdk_available(),
-        "mode": "connected" if configured and _sdk_available() else "not_configured",
+        "server_reachable": reachable,\n        "mode": "connected" if configured and _sdk_available() and reachable else ("configured_unverified" if configured else "not_configured"),
         "note": "Requires a running TrueForge server, configured model provider, and saved agent. Configure MCP tools and approval policies in TrueForge; this bridge never auto-approves tool calls."
     }
 
