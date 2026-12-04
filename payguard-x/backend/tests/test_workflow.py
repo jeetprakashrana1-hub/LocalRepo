@@ -3,8 +3,9 @@ from fastapi.testclient import TestClient
 from app import main
 
 def setup_function():
+ os.environ["PAYGUARD_REVIEWER_SECRET"]="test-reviewer-secret-1234567890"
  fd,p=tempfile.mkstemp();os.close(fd);main.DB_PATH=p;main.init_db();main.pos.fail.clear()
-def cli():return TestClient(main.app)
+def cli():return TestClient(main.app,headers={"X-Reviewer-Secret":os.environ["PAYGUARD_REVIEWER_SECRET"]})
 def new(c,key,**kw):
  d={"vendor_id":"VND-1001","request_id":"REQ-TEST","requester":"Finance reviewer","requested_account":"ACCT-4812","identity_verified":True,"document_verified":True};d.update(kw)
  return c.post("/cases",json=d,headers={"Idempotency-Key":key})
