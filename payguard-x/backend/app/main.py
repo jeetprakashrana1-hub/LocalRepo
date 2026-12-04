@@ -1,4 +1,4 @@
-import os, sqlite3, uuid, json, hashlib
+import os, sqlite3, uuid, json, hashlib, hmac
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Header
@@ -11,6 +11,10 @@ app=FastAPI(title="PayGuard X API",version="0.3.0")
 # Local demo only. Do not expose this unauthenticated synthetic API to the public internet.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 def now(): return datetime.now(timezone.utc).isoformat()
+def require_reviewer_secret(secret: Optional[str]):
+ expected=os.getenv("PAYGUARD_REVIEWER_SECRET","")
+ if len(expected)<24: raise HTTPException(503,"Reviewer secret is not configured; approval is disabled")
+ if not secret or not hmac.compare_digest(secret,expected): raise HTTPException(403,"Reviewer authentication failed")
 def db():
  c=sqlite3.connect(DB_PATH,timeout=10); c.row_factory=sqlite3.Row; return c
 def init_db():
@@ -88,7 +92,8 @@ def investigate(cid:str,simulate_pos_timeout:bool=False):
  if status=="SAFE_HOLD":audit(cid,"POLICY_ENGINE","ACTION_BLOCKED","Evidence incomplete or account mismatch")
  return {"case":get_case(cid),"recovered":True,"retries":1 if simulate_pos_timeout else 0}
 @app.post("/cases/{cid}/approval")
-def issue_human_approval(cid: str, x: Review):
+def issue_human_approval(cid: str, x: Review, reviewer_secret: Optional[str]=Header(None,alias="X-Reviewer-Secret")):
+ require_reviewer_secret(reviewer_secret)
  c=get_case(cid)
  if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":
   raise HTTPException(409,"Case is not eligible for approval")
@@ -111,7 +116,8 @@ def issue_human_approval(cid: str, x: Review):
  return {"approval_id":approval_id,"case_id":cid,"reviewer":x.reviewer,"scope":"single synthetic mock action","single_use":True}
 
 @app.post("/cases/{cid}/decision")
-def decision(cid:str,x:Review):
+def decision(cid:str,x:Review,reviewer_secret:Optional[str]=Header(None,alias="X-Reviewer-Secret")):
+ require_reviewer_secret(reviewer_secret)
  c=get_case(cid)
  if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":raise HTTPException(409,"Not eligible for human approval")
  if x.reviewer.lower().startswith("system"):raise HTTPException(422,"Human reviewer required")
