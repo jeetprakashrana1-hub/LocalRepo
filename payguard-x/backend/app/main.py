@@ -2,11 +2,14 @@ import os, sqlite3, uuid, json, hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Header
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import Optional
 
 DB_PATH=os.getenv("PAYGUARD_DB",str(Path(__file__).resolve().parents[1]/"payguard.sqlite3"))
-app=FastAPI(title="PayGuard X API",version="0.2.0")
+app=FastAPI(title="PayGuard X API",version="0.3.0")
+# Local demo only. Do not expose this unauthenticated synthetic API to the public internet.
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 def now(): return datetime.now(timezone.utc).isoformat()
 def db():
  c=sqlite3.connect(DB_PATH,timeout=10); c.row_factory=sqlite3.Row; return c
@@ -111,3 +114,31 @@ def tool_history(cid:str):
 @app.get("/audit")
 def audit_history():
  with db() as c:return [dict(r) for r in c.execute("SELECT * FROM audit ORDER BY seq")]
+
+
+@app.get("/cases/{cid}/report")
+def case_report(cid: str):
+ x=get_case(cid)
+ with db() as c:
+  events=[dict(r) for r in c.execute("SELECT seq,actor,event,detail,created_at,event_hash FROM audit WHERE case_id=? ORDER BY seq",(cid,))]
+ return {
+  "case_id":x["id"],"vendor_id":x["vendor_id"],"request_id":x["request_id"],
+  "status":x["status"],"risk_score":x["risk_score"],"risk_level":x["risk_level"],
+  "evidence":{"identity_verified":bool(x["identity_ok"]),"document_verified":bool(x["document_ok"])},
+  "source_records":{"vms_account":x["vms_account"],"pos_account":x["pos_account"]},
+  "decision":x["decision"],"action_state":x["action_state"],
+  "recommendation":"SAFE_HOLD" if x["status"]=="SAFE_HOLD" else ("APPROVED_MOCK_ACTION" if x["decision"]=="APPROVED" else "AWAITING_HUMAN_DECISION" if x["decision"]=="PENDING" else "DENIED"),
+  "audit_event_count":len(events),"audit_events":events
+ }
+
+@app.get("/audit/verify")
+def verify_audit():
+ with db() as c: events=[dict(r) for r in c.execute("SELECT * FROM audit ORDER BY seq")]
+ previous="GENESIS"
+ for event in events:
+  payload="|".join([str(event["case_id"] or ""),event["actor"],event["event"],event["detail"],event["created_at"],event["previous_hash"]])
+  expected=hashlib.sha256(payload.encode()).hexdigest()
+  if event["previous_hash"]!=previous or event["event_hash"]!=expected:
+   return {"valid":False,"broken_at_sequence":event["seq"],"events_checked":event["seq"]}
+  previous=event["event_hash"]
+ return {"valid":True,"events_checked":len(events),"head_hash":previous}
