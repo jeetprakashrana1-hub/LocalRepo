@@ -1,7 +1,6 @@
 """Read-only MCP tools for PayGuard X synthetic VMS/POS records.
 
-Run from the backend environment with: python -m mcp_server.server
-Configure this process as a stdio MCP server in TrueForge. These tools are read-only.
+Run from the payguard-x project root with the backend virtual environment's Python. Exposes read-only tools over Streamable HTTP at http://127.0.0.1:8001/mcp.
 """
 from mcp.server.fastmcp import FastMCP
 
