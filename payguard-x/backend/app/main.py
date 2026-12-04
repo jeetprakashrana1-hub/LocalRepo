@@ -86,18 +86,39 @@ def investigate(cid:str,simulate_pos_timeout:bool=False):
  return {"case":get_case(cid),"recovered":True,"retries":1 if simulate_pos_timeout else 0}
 @app.post("/cases/{cid}/decision")
 def decision(cid:str,x:Review):
- c=get_case(cid)
- if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":raise HTTPException(409,"Not eligible for human approval")
- if x.reviewer.lower().startswith("system"):raise HTTPException(422,"Human reviewer required")
- if vms.read(c["vendor_id"])!=pos.read(c["vendor_id"],cid):
-  with db() as d:d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,"POLICY_ENGINE","PRE_ACTION_CHECK_FAILED","Source records changed"); raise HTTPException(409,"Source changed; safe hold")
- if x.reason.strip().lower().startswith("deny:"):
-  with db() as d:d.execute("UPDATE cases SET decision='DENIED',status='BLOCKED',action_state='UNCHANGED',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,x.reviewer,"HUMAN_DENIED",x.reason); audit(cid,"MOCK_ACTION","NOT_EXECUTED","Denied; state unchanged")
+ if x.reviewer.lower().startswith("system"):
+  raise HTTPException(422,"Human reviewer required")
+ mismatch = False
+ denied = x.reason.strip().lower().startswith("deny:")
+ with db() as d:
+  d.execute("BEGIN IMMEDIATE")
+  row=d.execute("SELECT * FROM cases WHERE id=?",(cid,)).fetchone()
+  if not row:
+   raise HTTPException(404,"Case not found")
+  c=dict(row)
+  if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":
+   raise HTTPException(409,"Not eligible for human approval")
+  # Re-check all three values while holding the SQLite write lock.
+  current_vms=vms.read(c["vendor_id"])
+  current_pos=pos.read(c["vendor_id"],cid)
+  if not (current_vms==current_pos==c["requested_account"]):
+   d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
+   mismatch=True
+  elif denied:
+   changed=d.execute("UPDATE cases SET decision='DENIED',status='BLOCKED',action_state='UNCHANGED',updated_at=? WHERE id=? AND decision='PENDING' AND status='AWAITING_APPROVAL'",(now(),cid)).rowcount
+   if changed!=1: raise HTTPException(409,"Decision already recorded")
+  else:
+   changed=d.execute("UPDATE cases SET decision='APPROVED',status='COMPLETED',action_state='MOCK_CHANGE_APPLIED',updated_at=? WHERE id=? AND decision='PENDING' AND status='AWAITING_APPROVAL'",(now(),cid)).rowcount
+   if changed!=1: raise HTTPException(409,"Decision already recorded")
+ if mismatch:
+  audit(cid,"POLICY_ENGINE","PRE_ACTION_CHECK_FAILED","VMS, POS and requested account must all match")
+  raise HTTPException(409,"Source changed or requested account mismatch; safe hold")
+ if denied:
+  audit(cid,x.reviewer,"HUMAN_DENIED",x.reason)
+  audit(cid,"MOCK_ACTION","NOT_EXECUTED","Denied; state unchanged")
  else:
-  with db() as d:d.execute("UPDATE cases SET decision='APPROVED',status='COMPLETED',action_state='MOCK_CHANGE_APPLIED',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,x.reviewer,"HUMAN_APPROVED",x.reason); audit(cid,"MOCK_ACTION","EXECUTED","Synthetic mock action only")
+  audit(cid,x.reviewer,"HUMAN_APPROVED",x.reason)
+  audit(cid,"MOCK_ACTION","EXECUTED","Synthetic mock action only")
  return get_case(cid)
 @app.get("/cases")
 def list_cases():
