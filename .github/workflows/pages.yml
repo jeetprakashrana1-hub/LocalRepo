@@ -11,7 +11,7 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  group: payguard-x-pages
   cancel-in-progress: true
 jobs:
   build:
