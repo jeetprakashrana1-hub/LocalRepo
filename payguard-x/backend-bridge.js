@@ -12,6 +12,7 @@
       <label class="tiny muted">API base URL<input id="pgxApiBase" style="display:block;width:100%;margin-top:5px;padding:10px;background:#0b1423;color:#e8eef8;border:1px solid #263750;border-radius:8px" value="${saved}"></label>
       <div style="display:flex;align-items:end"><button id="pgxConnect" class="primary" style="width:100%">Connect / check health</button></div>
     </div>
+    <label class="tiny muted">Reviewer secret (local demo)<input id="pgxReviewerSecret" type="password" placeholder="Paste secret shown by launcher" style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b1423;color:#e8eef8;border:1px solid #263750;border-radius:8px"></label>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:10px">
       <label class="tiny muted">Vendor ID<input id="pgxVendor" value="VND-1001" style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b1423;color:#e8eef8;border:1px solid #263750;border-radius:8px"></label>
       <label class="tiny muted">Request ID<input id="pgxRequest" value="REQ-LIVE-001" style="display:block;width:100%;margin-top:5px;padding:9px;background:#0b1423;color:#e8eef8;border:1px solid #263750;border-radius:8px"></label>
@@ -70,9 +71,11 @@
   async function decide(yes){
     if(!currentCase)return;
     try {
-      const reviewer=$("pgxReviewer").value.trim(), reason=$("pgxReason").value.trim();
-      if(!reviewer||reason.length<5)throw new Error("Enter a reviewer and a reason of at least five characters.");
-      const approval=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",body:JSON.stringify({reviewer,reason})}) : await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",body:JSON.stringify({reviewer,reason:"DENY: "+reason})});\n      const decision=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/decision",{method:"POST",body:JSON.stringify({reviewer,reason,approval_id:approval.approval_id})}) : approval;
+      const reviewer=$("pgxReviewer").value.trim(), reason=$("pgxReason").value.trim(), secret=$("pgxReviewerSecret").value.trim();
+      if(!reviewer||reason.length<5||secret.length<24)throw new Error("Enter reviewer, reason, and the local reviewer secret.");
+      const auth={"X-Reviewer-Secret":secret};
+      const approval=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",headers:auth,body:JSON.stringify({reviewer,reason})}) : await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",headers:auth,body:JSON.stringify({reviewer,reason:"DENY: "+reason})});
+      const decision=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/decision",{method:"POST",headers:auth,body:JSON.stringify({reviewer,reason,approval_id:approval.approval_id})}) : approval;
       const [report,audit]=await Promise.all([api("/cases/"+encodeURIComponent(currentCase)+"/report"),api("/audit/verify")]);
       $("pgxDecisionArea").style.display="none";status(yes?"HUMAN APPROVED · MOCK ACTION":"HUMAN DENIED · NO ACTION",true);show({decision,final_report:report,audit_integrity:audit});
     } catch(e){status("DECISION NOT APPLIED");show("No action confirmed. "+e.message);}
