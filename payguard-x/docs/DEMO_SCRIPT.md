@@ -19,3 +19,7 @@
 - Use a clean synthetic database.
 - Show the final report and audit verification.
 - Keep the video under 3 minutes and check audio/readability.
+
+
+## TrueForge approval-reference handoff
+For an Allow demonstration, the human reviewer first reviews the case and issues a one-time reference via `POST /cases/{case_id}/approval` using reviewer label `TrueForge human approval`. The human copies that reference into the TrueForge conversation. The agent then invokes `apply_mock_vendor_change`; TrueForge must show its own native Allow/Deny pause. This two-step prototype handoff is deliberately explicit. Reviewer labels are not authenticated identities in this local demo.
