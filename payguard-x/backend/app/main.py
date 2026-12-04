@@ -17,7 +17,7 @@ def init_db():
  with db() as c:
   c.executescript("""CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY,vendor_id TEXT,request_id TEXT,requester TEXT,requested_account TEXT,status TEXT,risk_score INTEGER,risk_level TEXT,identity_ok INTEGER,document_ok INTEGER,vms_account TEXT,pos_account TEXT,action_state TEXT,decision TEXT,created_at TEXT,updated_at TEXT,idempotency_key TEXT UNIQUE);
   CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,case_id TEXT,actor TEXT,event TEXT,detail TEXT,created_at TEXT,previous_hash TEXT,event_hash TEXT);
-  CREATE TABLE IF NOT EXISTS tool_calls(id INTEGER PRIMARY KEY AUTOINCREMENT,case_id TEXT,system TEXT,attempt INTEGER,outcome TEXT,created_at TEXT);""")
+  CREATE TABLE IF NOT EXISTS tool_calls(id INTEGER PRIMARY KEY AUTOINCREMENT,case_id TEXT,system TEXT,attempt INTEGER,outcome TEXT,created_at TEXT);\n  CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,reviewer TEXT NOT NULL,reason TEXT NOT NULL,used INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL);""")
 init_db()
 def audit(cid,actor,event,detail):
  with db() as c:
@@ -87,20 +87,50 @@ def investigate(cid:str,simulate_pos_timeout:bool=False):
  audit(cid,"RISK_ENGINE","RISK_ASSESSED",json.dumps({"score":score,"level":level,"mismatch":mismatch}))
  if status=="SAFE_HOLD":audit(cid,"POLICY_ENGINE","ACTION_BLOCKED","Evidence incomplete or account mismatch")
  return {"case":get_case(cid),"recovered":True,"retries":1 if simulate_pos_timeout else 0}
+@app.post("/cases/{cid}/approval")
+def issue_human_approval(cid: str, x: Review):
+ c=get_case(cid)
+ if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":
+  raise HTTPException(409,"Case is not eligible for approval")
+ if x.reviewer.lower().startswith("system"):
+  raise HTTPException(422,"Human reviewer required")
+ if x.reason.strip().lower().startswith("deny:"):
+  with db() as d:
+   d.execute("UPDATE cases SET decision='DENIED',status='BLOCKED',action_state='UNCHANGED',updated_at=? WHERE id=?",(now(),cid))
+  audit(cid,x.reviewer,"HUMAN_DENIED",x.reason)
+  audit(cid,"MOCK_ACTION","NOT_EXECUTED","Denied; state unchanged")
+  return {"decision":"DENIED","action_state":"UNCHANGED"}
+ if vms.read(c["vendor_id"])!=pos.read(c["vendor_id"],cid) or vms.read(c["vendor_id"])!=c["vms_account"] or pos.read(c["vendor_id"],cid)!=c["pos_account"]:
+  with db() as d:d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
+  audit(cid,"POLICY_ENGINE","PRE_APPROVAL_CHECK_FAILED","Source records changed")
+  raise HTTPException(409,"Source changed; safe hold")
+ approval_id=uuid.uuid4().hex
+ with db() as d:
+  d.execute("INSERT INTO approvals(id,case_id,reviewer,reason,used,created_at) VALUES(?,?,?,?,0,?)",(approval_id,cid,x.reviewer,x.reason,now()))
+ audit(cid,x.reviewer,"HUMAN_APPROVAL_TOKEN_ISSUED","One-time approval bound to this case and reviewer")
+ return {"approval_id":approval_id,"case_id":cid,"reviewer":x.reviewer,"scope":"single synthetic mock action","single_use":True}
+
 @app.post("/cases/{cid}/decision")
 def decision(cid:str,x:Review):
  c=get_case(cid)
  if c["status"]!="AWAITING_APPROVAL" or c["decision"]!="PENDING":raise HTTPException(409,"Not eligible for human approval")
  if x.reviewer.lower().startswith("system"):raise HTTPException(422,"Human reviewer required")
- if vms.read(c["vendor_id"])!=pos.read(c["vendor_id"],cid):
-  with db() as d:d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,"POLICY_ENGINE","PRE_ACTION_CHECK_FAILED","Source records changed"); raise HTTPException(409,"Source changed; safe hold")
  if x.reason.strip().lower().startswith("deny:"):
   with db() as d:d.execute("UPDATE cases SET decision='DENIED',status='BLOCKED',action_state='UNCHANGED',updated_at=? WHERE id=?",(now(),cid))
   audit(cid,x.reviewer,"HUMAN_DENIED",x.reason); audit(cid,"MOCK_ACTION","NOT_EXECUTED","Denied; state unchanged")
- else:
-  with db() as d:d.execute("UPDATE cases SET decision='APPROVED',status='COMPLETED',action_state='MOCK_CHANGE_APPLIED',updated_at=? WHERE id=?",(now(),cid))
-  audit(cid,x.reviewer,"HUMAN_APPROVED",x.reason); audit(cid,"MOCK_ACTION","EXECUTED","Synthetic mock action only")
+  return get_case(cid)
+ if not x.approval_id: raise HTTPException(403,"A one-time human approval reference is required")
+ with db() as d:
+  approval=d.execute("SELECT * FROM approvals WHERE id=? AND case_id=? AND reviewer=? AND used=0",(x.approval_id,cid,x.reviewer)).fetchone()
+  if not approval: raise HTTPException(403,"Approval reference invalid, mismatched, or already used")
+  d.execute("UPDATE approvals SET used=1 WHERE id=? AND used=0",(x.approval_id,))
+ if vms.read(c["vendor_id"])!=pos.read(c["vendor_id"],cid) or vms.read(c["vendor_id"])!=c["vms_account"] or pos.read(c["vendor_id"],cid)!=c["pos_account"]:
+  with db() as d:d.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",(now(),cid))
+  audit(cid,"POLICY_ENGINE","PRE_ACTION_CHECK_FAILED","Source records changed"); raise HTTPException(409,"Source changed; safe hold")
+ with db() as d:
+  d.execute("UPDATE cases SET decision='APPROVED',status='COMPLETED',action_state='MOCK_CHANGE_APPLIED',updated_at=? WHERE id=?",(now(),cid))
+ audit(cid,x.reviewer,"HUMAN_APPROVED",x.reason)
+ audit(cid,"MOCK_ACTION","EXECUTED","Synthetic mock action only; one-time approval reference consumed")
  return get_case(cid)
 @app.get("/cases")
 def list_cases():
