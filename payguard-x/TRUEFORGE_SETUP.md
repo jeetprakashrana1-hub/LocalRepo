@@ -32,9 +32,9 @@ Open `http://127.0.0.1:8000/`. API health: `/health`. Interactive API docs: `/do
 
 1. Start a local TrueForge server using the official Quickstart. The documented local default is `http://localhost:8790`.
 2. In TrueForge Settings → Models, configure a model provider.
-3. Run this repository's MCP server as a stdio connector using `python -m mcp_server.server` from the backend environment. Register it in TrueForge Settings → Connectors and expose only `read_vms_vendor_record` and `read_pos_vendor_record`.
-4. Import/enable the skill in `skills/payguard-investigation/SKILL.md`.
-5. Create and save an agent named `payguard-investigator`. Use the skill and read-only MCP tools. Enable Dynamic sub-agents and context management. Set tool approval to `@all` if any non-read-only tool is ever attached; this project should not attach write tools.
+3. Run this repository's MCP server as a Streamable HTTP service. From the `payguard-x` directory, start it in a second terminal with `backend\\.venv\\Scripts\\python.exe -m mcp_server.server` on Windows (or `backend/.venv/bin/python -m mcp_server.server` on macOS/Linux). It listens on `http://127.0.0.1:8001/mcp`. In TrueForge Settings → Connectors → Add MCP Server, register that URL and expose only `read_vms_vendor_record` and `read_pos_vendor_record`. This local URL works only when TrueForge and the MCP server run on the same machine; a hosted TrueForge deployment needs a securely reachable HTTPS MCP endpoint.
+4. Import/enable the skill in `skills/payguard-investigation/SKILL.md`. Skills require the agent sandbox to be enabled.
+5. Create and save an agent named `payguard-investigator`. Paste the instructions from `TRUEFORGE_AGENT_INSTRUCTIONS.md`, attach the skill and read-only MCP tools, enable Dynamic sub-agents, sandbox, and context compaction. Configure Memory under Settings → Memory if available. Set tool approval to `@all` if any non-read-only tool is ever attached; this project should not attach write tools.
 6. Set environment variables in the backend runtime (never commit secrets):
    - `TRUEFORGE_BASE_URL=http://localhost:8790`
    - `TRUEFORGE_AGENT_NAME=payguard-investigator`
