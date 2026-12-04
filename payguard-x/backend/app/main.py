@@ -111,3 +111,108 @@ def tool_history(cid:str):
 @app.get("/audit")
 def audit_history():
  with db() as c:return [dict(r) for r in c.execute("SELECT * FROM audit ORDER BY seq")]
+
+
+# --- Full-stack agent orchestration and dashboard integration ---
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import RedirectResponse
+from .agent_orchestrator import RootCoordinator
+from . import trueforge_bridge
+
+def _agent_pos_read(vendor_id: str, case_id: str, simulate_timeout: bool):
+    if simulate_timeout:
+        pos.fail.add(case_id)
+    for attempt in (1, 2):
+        try:
+            value = pos.read(vendor_id, case_id)
+            with db() as c:
+                c.execute("INSERT INTO tool_calls(case_id,system,attempt,outcome,created_at) VALUES(?,?,?,?,?)",
+                          (case_id, "POS", attempt, "SUCCESS", now()))
+            return value
+        except TimeoutError as exc:
+            with db() as c:
+                c.execute("INSERT INTO tool_calls(case_id,system,attempt,outcome,created_at) VALUES(?,?,?,?,?)",
+                          (case_id, "POS", attempt, "TIMEOUT", now()))
+            audit(case_id, "POS_MCP", "POS_TIMEOUT", str(exc))
+            if attempt == 2:
+                with db() as c:
+                    c.execute("UPDATE cases SET status='SAFE_HOLD',updated_at=? WHERE id=?",
+                              (now(), case_id))
+                raise
+
+@app.get("/agent/status")
+def agent_status():
+    return {
+        "local_orchestrator": {"available": True, "mode": "deterministic-specialist-agents"},
+        "trueforge": trueforge_bridge.status(),
+        "dashboard": {"available": True, "path": "/ui/"},
+    }
+
+@app.post("/agent/run/{cid}")
+def run_agent_workflow(cid: str, simulate_pos_timeout: bool = False):
+    case = get_case(cid)
+    if case["status"] != "RECEIVED":
+        raise HTTPException(409, "Case is not eligible for a new agent investigation")
+    try:
+        coordinator = RootCoordinator(
+            audit=audit,
+            vms_read=lambda vendor_id: vms.read(vendor_id),
+            pos_read=lambda vendor_id, case_id, simulate: _agent_pos_read(
+                vendor_id, case_id, simulate_pos_timeout
+            ),
+        )
+        result = coordinator.run(case, simulate_pos_timeout=simulate_pos_timeout)
+    except TimeoutError:
+        return {"case": get_case(cid), "status": "SAFE_HOLD",
+                "recovered": False, "reason": "POS failed after one bounded retry"}
+    values = result["results"]
+    risk = values["risk"]
+    mismatch = values["reconciliation"]["mismatch"]
+    evidence_complete = values["evidence"]["complete"]
+    status = "AWAITING_APPROVAL" if evidence_complete and not mismatch else "SAFE_HOLD"
+    with db() as c:
+        c.execute(
+            "UPDATE cases SET vms_account=?,pos_account=?,risk_score=?,risk_level=?,status=?,updated_at=? WHERE id=?",
+            (values["vms_account"], values["pos_account"], risk["score"],
+             risk["level"], status, now(), cid)
+        )
+        c.execute("INSERT INTO tool_calls(case_id,system,attempt,outcome,created_at) VALUES(?,?,?,?,?)",
+                  (cid, "VMS", 1, "SUCCESS", now()))
+    audit(cid, "POLICY_ENGINE", "ACTION_BLOCKED" if status == "SAFE_HOLD" else "APPROVAL_REQUIRED",
+          "Evidence incomplete or source mismatch" if status == "SAFE_HOLD"
+          else "Findings ready; waiting for explicit human decision")
+    return {"case": get_case(cid), "orchestration": result,
+            "human_approval_required": status == "AWAITING_APPROVAL",
+            "action_executed": False}
+
+@app.post("/agent/trueforge/{cid}")
+def run_trueforge_advisory(cid: str):
+    case = get_case(cid)
+    prompt = (
+        "You are the PayGuard X investigation assistant. Analyze this synthetic case. "
+        "Use only configured read-only tools. Do not update vendor/payment records, "
+        "do not approve actions, and do not claim a human approved anything. "
+        "Return evidence gaps, discrepancies, risk considerations and a concise report. "
+        "A separate human approval gate controls any mock consequential action.\n"
+        + json.dumps({k: case.get(k) for k in (
+            "id", "vendor_id", "request_id", "requested_account", "identity_ok",
+            "document_ok", "vms_account", "pos_account", "risk_score", "risk_level", "status"
+        )}, sort_keys=True)
+    )
+    try:
+        result = trueforge_bridge.run_advisory_turn(prompt)
+        audit(cid, "TRUEFORGE_RUNTIME", "TRUEFORGE_TURN_FINISHED",
+              f"TrueForge advisory turn status: {result.get('status')}")
+        return result
+    except Exception as exc:
+        audit(cid, "TRUEFORGE_RUNTIME", "TRUEFORGE_UNAVAILABLE", str(exc)[:300])
+        raise HTTPException(503, f"TrueForge is not ready: {str(exc)}")
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if FRONTEND_DIR.exists():
+    app.mount("/ui", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="payguard-ui")
+
+@app.get("/", include_in_schema=False)
+def dashboard_home():
+    return RedirectResponse(url="/ui/")
