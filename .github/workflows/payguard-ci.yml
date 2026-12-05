@@ -35,3 +35,6 @@ jobs:
         run: python -m pytest -q
       - name: Check dashboard bridge JavaScript syntax
         run: node --check ../backend-bridge.js
+      - name: Validate TrueForge agent manifest
+        run: |
+          node -e "const m=JSON.parse(require('fs').readFileSync('../trueforge/agent-spec.json','utf8')).manifest; if(m.model?.type!=='fixed'||!m.model?.name||!m.mcp_servers?.some(s=>s.require_approval_for_tools?.includes('apply_mock_vendor_change'))||m.config?.memory?.enabled!==true||m.config?.sandbox?.enabled!==true||m.config?.dynamic_sub_agents?.enabled!==true) process.exit(1); console.log('TrueForge manifest checks passed')"
