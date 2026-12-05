@@ -62,3 +62,27 @@ def test_wrong_case_or_reviewer_cannot_use_approval():
 def test_audit_endpoint_reports_valid_chain():
  c=cli();cid=investigate(c,"verify")
  assert c.get("/audit/verify").json()["valid"] is True
+
+
+def test_trueforge_native_approval_backend_token_path():
+ c=cli();cid=investigate(c,"trueforge-allow")
+ token=c.post(f"/cases/{cid}/approval",json={"reviewer":"TrueForge human approval","reason":"Reviewer inspected the VMS and POS evidence"}).json()["approval_id"]
+ result=c.post(f"/cases/{cid}/decision",json={"reviewer":"TrueForge human approval","reason":"Native TrueForge Allow was observed","approval_id":token})
+ assert result.status_code==200
+ assert result.json()["decision"]=="APPROVED"
+ assert result.json()["action_state"]=="MOCK_CHANGE_APPLIED"
+
+def test_trueforge_native_denial_recording_path():
+ c=cli();cid=investigate(c,"trueforge-deny")
+ result=c.post(f"/cases/{cid}/approval",json={"reviewer":"TrueForge human approval","reason":"DENY: Native TrueForge tool approval was denied"})
+ report=c.get(f"/cases/{cid}/report").json()
+ assert result.status_code==200
+ assert report["decision"]=="DENIED"
+ assert report["action_state"]=="UNCHANGED"
+ assert any(e["event"]=="HUMAN_DENIED" for e in report["audit_events"])
+
+def test_reviewer_secret_is_required():
+ c=TestClient(main.app)
+ cid=investigate(cli(),"secret-check")
+ response=c.post(f"/cases/{cid}/approval",json={"reviewer":"Human AP Lead","reason":"Reviewed evidence"})
+ assert response.status_code==403
