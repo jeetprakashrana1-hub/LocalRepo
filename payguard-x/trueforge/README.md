@@ -15,7 +15,7 @@ This folder contains a real TrueForge agent manifest and SDK provisioning script
 1. Install Node.js 22.14 or newer and Python dependencies from `../backend/requirements.txt`.
 2. Start the FastAPI service from `../backend`: `uvicorn app.main:app --reload --port 8000`.
 3. In a second terminal, start the MCP server from `../backend`: `python -m app.mcp_server`. It serves Streamable HTTP on `http://127.0.0.1:8001/mcp`.
-4. Start TrueForge locally with `npx @truefoundry/trueforge`, then open `http://localhost:8790`. Configure a model provider under Settings → Models.
+4. Start TrueForge locally with `npx @truefoundry/trueforge@latest`, then open `http://localhost:8790`. Configure a model provider under Settings → Models.
 5. Under Settings → Connectors, add a custom MCP server named exactly `payguard-x`, using the local Streamable HTTP endpoint `http://127.0.0.1:8001/mcp`.
 6. From this folder run `npm install`, set `TRUEFORGE_MODEL_NAME` to the exact provider/model identifier shown in TrueForge Settings → Models, then run `npm run create-agent`.
 7. Open the saved PayGuard X agent. Confirm its MCP tool list shows `apply_mock_vendor_change` with approval required. In the dashboard, first create and investigate an eligible synthetic case, then click **Prepare token for TrueForge approval**. This creates a case-bound, single-use `approval_id` for reviewer label exactly `TrueForge human approval`; copy it into the TrueForge agent conversation. Ask the agent to invoke `apply_mock_vendor_change` for that case and token. Inspect the exact tool and arguments at the native TrueForge Allow/Deny pause. If Allow is selected, the MCP tool consumes the token and records the mock action. If Deny is selected, the blocked tool call does not reach the backend; return to the dashboard and click **Record TrueForge denial** so the case report and audit trail record the observed denial. Do not use the dashboard's direct-approval button for this native TrueForge demonstration.
@@ -34,7 +34,7 @@ For the reference step, POST to `/cases/{case_id}/approval` with JSON `{"reviewe
 
 
 ## Current official TrueForge configuration
-The agent spec uses the documented API shape: `model.name`, `mcp_servers`, top-level `skills`, and `config.sandbox`, `config.dynamic_sub_agents`, and `config.context_management`. Tool Approval is set on the exact MCP tool name. Skills require sandbox enabled; sandbox provider setup is a prerequisite. Memory provider configuration is done separately in Settings → Memory and must be tested in the runtime.
+The agent spec uses the documented API shape: `model.name`, `mcp_servers`, top-level `skills`, and `config.sandbox`, `config.dynamic_sub_agents`, and `config.context_management`. Tool Approval is set on the exact MCP tool name. Skills require sandbox enabled; sandbox provider setup is a prerequisite. Memory is enabled in the agent manifest and requires a configured provider under Settings → Memory; test it in the runtime.
 
 
 For the full happy-path, denial, and recovery sequence, follow [TRUEFORGE_LIVE_DEMO_RUNBOOK.md](./TRUEFORGE_LIVE_DEMO_RUNBOOK.md). The native Deny event must be recorded in the dashboard afterwards because a denied tool call is not sent to the MCP server and there is no automatic callback from the blocked call.
