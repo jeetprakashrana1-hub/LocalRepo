@@ -31,7 +31,10 @@
         <input id="pgxReviewer" value="Human AP Lead" aria-label="Reviewer" style="padding:9px;background:#0b1423;color:#e8eef8;border:1px solid #263750;border-radius:8px">
         <input id="pgxReason" value="Reviewed evidence and authorize this synthetic test" aria-label="Decision reason" style="padding:9px;background:#0b1423;color:#e8eef8;border:1px solid #263750;border-radius:8px">
       </div>
-      <div class="actions"><button id="pgxApprove" class="good">Approve mock action</button><button id="pgxDeny" class="danger">Deny action</button></div>
+      <div class="actions"><button id="pgxApprove" class="good">Approve directly in dashboard</button><button id="pgxDeny" class="danger">Deny action</button></div>
+      <div class="actions" style="margin-top:8px"><button id="pgxPrepareTF" class="primary">Prepare token for TrueForge approval</button><button id="pgxRecordTFDeny" class="danger">Record TrueForge denial</button></div>
+      <pre id="pgxTfToken" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#111d30;padding:10px;border-radius:8px;margin-top:8px;color:#9ee7d5;display:none"></pre>
+      <p class="tiny muted">TrueForge path: prepare this one-time case-bound token, copy it into the agent conversation, then invoke apply_mock_vendor_change. TrueForge must show its native Allow/Deny pause. If denied, return here and record the denial. The dashboard direct-approval button is a separate demo path.</p>
     </div>
     <pre id="pgxResult" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1423;padding:12px;border-radius:8px;margin-top:12px;max-height:300px;overflow:auto;color:#cbd8e8">Connect to the local API to start a persisted workflow.</pre>
   </div>`;
@@ -68,17 +71,43 @@
     try { const report=await api("/cases/"+encodeURIComponent(currentCase)+"/report");$("pgxDecisionArea").style.display=report.status==="AWAITING_APPROVAL"?"block":"none";show(report); }
     catch(e){show("Refresh failed: "+e.message);}
   }
+  function reviewerAuth(){
+    const secret=$("pgxReviewerSecret").value.trim();
+    if(secret.length<24)throw new Error("Enter the local reviewer secret shown by the launcher.");
+    return {"X-Reviewer-Secret":secret};
+  }
   async function decide(yes){
     if(!currentCase)return;
     try {
-      const reviewer=$("pgxReviewer").value.trim(), reason=$("pgxReason").value.trim(), secret=$("pgxReviewerSecret").value.trim();
-      if(!reviewer||reason.length<5||secret.length<24)throw new Error("Enter reviewer, reason, and the local reviewer secret.");
-      const auth={"X-Reviewer-Secret":secret};
+      const reviewer=$("pgxReviewer").value.trim(), reason=$("pgxReason").value.trim(), auth=reviewerAuth();
+      if(!reviewer||reason.length<5)throw new Error("Enter reviewer and a reason of at least 5 characters.");
       const approval=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",headers:auth,body:JSON.stringify({reviewer,reason})}) : await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",headers:auth,body:JSON.stringify({reviewer,reason:"DENY: "+reason})});
       const decision=yes ? await api("/cases/"+encodeURIComponent(currentCase)+"/decision",{method:"POST",headers:auth,body:JSON.stringify({reviewer,reason,approval_id:approval.approval_id})}) : approval;
       const [report,audit]=await Promise.all([api("/cases/"+encodeURIComponent(currentCase)+"/report"),api("/audit/verify")]);
       $("pgxDecisionArea").style.display="none";status(yes?"HUMAN APPROVED · MOCK ACTION":"HUMAN DENIED · NO ACTION",true);show({decision,final_report:report,audit_integrity:audit});
     } catch(e){status("DECISION NOT APPLIED");show("No action confirmed. "+e.message);}
+  }
+  async function prepareTrueForgeToken(){
+    if(!currentCase)return;
+    try{
+      const auth=reviewerAuth(), reason=$("pgxReason").value.trim();
+      if(reason.length<5)throw new Error("Enter the review reason first.");
+      const result=await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",headers:auth,body:JSON.stringify({reviewer:"TrueForge human approval",reason})});
+      $("pgxTfToken").style.display="block";
+      $("pgxTfToken").textContent="CASE: "+currentCase+"\\nONE-TIME APPROVAL ID: "+result.approval_id+"\\nCopy only the approval ID into the TrueForge agent conversation. Then invoke apply_mock_vendor_change for this case. Wait for the native TrueForge Allow/Deny prompt.";
+      status("TOKEN PREPARED · WAITING FOR TRUEFORGE",true);
+      show({token_prepared:true,case_id:currentCase,reviewer:result.reviewer,scope:result.scope,single_use:result.single_use});
+    }catch(e){status("TOKEN NOT PREPARED");show("Could not prepare TrueForge token: "+e.message);}
+  }
+  async function recordTrueForgeDenial(){
+    if(!currentCase)return;
+    try{
+      const auth=reviewerAuth(), reason=$("pgxReason").value.trim();
+      if(reason.length<5)throw new Error("Enter the reason for denial.");
+      const result=await api("/cases/"+encodeURIComponent(currentCase)+"/approval",{method:"POST",headers:auth,body:JSON.stringify({reviewer:"TrueForge human approval",reason:"DENY: Native TrueForge tool approval was denied. "+reason})});
+      const [report,audit]=await Promise.all([api("/cases/"+encodeURIComponent(currentCase)+"/report"),api("/audit/verify")]);
+      $("pgxDecisionArea").style.display="none";status("TRUEFORGE DENIAL RECORDED · NO ACTION",true);show({native_denial_recorded:result,final_report:report,audit_integrity:audit});
+    }catch(e){status("DENIAL NOT RECORDED");show("Denial was not recorded: "+e.message);}
   }
   function mount(){
     const head=document.querySelector("#dashboard .pagehead");
@@ -90,6 +119,8 @@
     $("pgxRefresh").addEventListener("click",refresh);
     $("pgxApprove").addEventListener("click",()=>decide(true));
     $("pgxDeny").addEventListener("click",()=>decide(false));
+    $("pgxPrepareTF").addEventListener("click",prepareTrueForgeToken);
+    $("pgxRecordTFDeny").addEventListener("click",recordTrueForgeDenial);
     connect();
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);else mount();
