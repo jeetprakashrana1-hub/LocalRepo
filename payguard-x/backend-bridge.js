@@ -1,7 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let currentCase = null;
-  const saved = (() => { try { return localStorage.getItem("payguardx_api_url") || "https://payguatrd-x.onrender.com"; } catch { return "http://payguatrd-x.onrender.com"; } })();
+  const saved = (() => { try { return localStorage.getItem("payguardx_api_url") || "https://payguatrd-x.onrender.com"; } catch { return "https://payguatrd-x.onrender.com"; } })();
   const panel = `
   <div class="card" id="pgxBackendPanel" style="margin:14px 0;border:1px solid #53d6d066">
     <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap">
