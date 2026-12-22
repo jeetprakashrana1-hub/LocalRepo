@@ -11,7 +11,8 @@ WORKDIR /app/payguard-x/backend
 COPY payguard-x/backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY payguard-x /app/payguard-x
+COPY payguard-x/index.html payguard-x/style.css payguard-x/backend-bridge.js /app/payguard-x/
+COPY payguard-x/backend/app /app/payguard-x/backend/app
 
 RUN addgroup --system appuser \
     && adduser --system --ingroup appuser appuser \
