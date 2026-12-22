@@ -341,7 +341,11 @@ class SourceReconAgent:
         if pos_account != requested:
             out["mismatches"].append({"code": "POS_REQUESTED_MISMATCH", "detail": f"POS {pos_account} != requested {requested}"})
         prior_vms, prior_pos = case.get("vms_account"), case.get("pos_account")
-        if prior_vms is not None and (prior_vms != vms_account or prior_pos != pos_account):
+        drifted = (
+            (prior_vms is not None and prior_vms != vms_account)
+            or (prior_pos is not None and prior_pos != pos_account)
+        )
+        if drifted:
             out["drift"].append({
                 "code": "SOURCE_DRIFT_DETECTED",
                 "detail": f"Source records changed since last investigation (VMS {prior_vms}->{vms_account}, POS {prior_pos}->{pos_account})",
@@ -616,7 +620,8 @@ def run_investigation(case_id, vms, pos, simulate_pos_timeout=False, actor="ROOT
         # Persist case outcome
         with store.db() as connection:
             connection.execute(
-                "UPDATE cases SET vms_account=?,pos_account=?,risk_score=?,risk_level=?,status=?,updated_at=? WHERE id=?",
+                "UPDATE cases SET vms_account=COALESCE(?,vms_account),pos_account=COALESCE(?,pos_account),"
+                "risk_score=?,risk_level=?,status=?,updated_at=? WHERE id=?",
                 (recon["vms"]["account"], recon["pos"]["account"], risk["score"], risk["level"], status,
                  store.now(), case_id),
             )
