@@ -17,6 +17,7 @@ from . import store
 from .tools import VENDOR_DIRECTORY, ToolError
 
 CONTEXT_BUDGET_CHARS = 6000
+AUDIT_HISTORY_COMPACT_THRESHOLD = 25
 DEFAULT_RETRY_LIMIT = 1
 EVIDENCE_REF_PATTERN = re.compile(r"^(IDV|DOC)-(\d{4})-([A-Z0-9]{4,8})$")
 EVIDENCE_KINDS = {
@@ -141,6 +142,7 @@ def build_context(case, lessons, events, budget_chars=CONTEXT_BUDGET_CHARS):
     estimated = len(json.dumps(context))
     compacted = False
     dropped = 0
+    long_history = len(events) > AUDIT_HISTORY_COMPACT_THRESHOLD
 
     def compact():
         nonlocal compacted, dropped, estimated
@@ -155,9 +157,9 @@ def build_context(case, lessons, events, budget_chars=CONTEXT_BUDGET_CHARS):
         ]
         estimated = len(json.dumps(context))
 
-    if estimated > budget_chars:
+    if estimated > budget_chars or long_history:
         compact()
-    if estimated > budget_chars:
+    if estimated > budget_chars or long_history:
         context["audit_summary"]["counts_by_event"] = {
             key: value for key, value in context["audit_summary"]["counts_by_event"].items()
             if value >= 2
@@ -358,7 +360,7 @@ class RiskAgent:
         reasons = []
         score = 0
         if mismatch:
-            score += 55
+            score += 60
             reasons.append("Bank account differs between independent VMS/POS records or the requested account")
         if not identity_ok:
             score += 25

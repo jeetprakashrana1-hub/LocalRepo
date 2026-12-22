@@ -224,6 +224,8 @@ def runs_for(case_id, path=None) -> list:
 
 
 def _decode_run(row: dict) -> dict:
+    if "id" in row and "run_id" not in row:
+        row["run_id"] = row["id"]
     for field in ("plan", "context", "trace", "handoffs", "summary"):
         raw = row.get(field)
         try:

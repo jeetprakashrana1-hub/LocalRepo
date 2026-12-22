@@ -166,8 +166,8 @@ def test_unrecovered_pos_failure_safe_holds_and_can_recover_later(client):
     result = client.post(f"/cases/{case['id']}/investigate").json()
     assert result["case"]["status"] == "SAFE_HOLD"
     assert result["run_status"] == "SAFE_HOLD"
-    assert result["tool_errors"][0]["code"] == "POS_TOOL_ERROR"
-    assert any(b["code"] == "POS_TOOL_ERROR" for b in result["policy"]["blockers"])
+    assert result["tool_errors"][0]["code"] == "POS_TIMEOUT_UNRECOVERED"
+    assert any(b["code"] == "POS_TIMEOUT_UNRECOVERED" for b in result["policy"]["blockers"])
     # Approval is impossible while in safe hold
     assert client.post(f"/cases/{case['id']}/approval", json={"reviewer": "Human AP", "reason": "Try approve"}).status_code == 409
     # Recover: clear the injected outage and re-run the root agent
